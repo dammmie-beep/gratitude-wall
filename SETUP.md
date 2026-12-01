@@ -7,7 +7,8 @@ What's in this folder:
 | `site/index.html` | The whole website (goes on Vercel): the daily form **and** the shared wall (`yoursite/#wall`). One file, no build step. |
 | `supabase/schema.sql` | Creates the tables and the safe functions the site uses. |
 | `supabase/functions/send-letters/index.ts` | The Dec 31 job: an AI model on Groq (free) writes each person's letter, then it's emailed to them. |
-| `supabase/schedule.sql` | Makes the letter job run by itself on Dec 31. |
+| `supabase/schedule.sql` | Schedules the daily reminders and the Dec 31 letters. |
+| `supabase/reminders.sql` + `functions/send-reminders/` | Daily reminder emails with an unsubscribe link. |
 
 How it works: people write on the site every day → entries go into Supabase → on Dec 31 from 6pm Lagos time a job runs every 2 minutes, writes each person a letter from **all** their entries (private ones included) and emails it. Each letter is also saved in the `gw_letters` table, so nothing is lost if an email bounces.
 
@@ -74,6 +75,7 @@ Want faster or more polished letters later? Swap to a paid model by changing the
 
 | Name | Value |
 |---|---|
+| `GW_SECRET_KEY` | Your Supabase **secret** key (starts with `sb_secret_`, from **Project Settings → API Keys**). Only ever put it here, never in the website. |
 | `ADMIN_SECRET` | Any long password you make up. It stops strangers from triggering the job. |
 | `GROQ_API_KEY` | from step 3 |
 | `BREVO_API_KEY` | from step 4 |
@@ -124,6 +126,26 @@ Times in the file are in UTC (one hour behind Lagos).
 - If some say `failed`, see why with `select email, letter_error from gw_participants where letter_status = 'failed';`, then send `{ "mode": "retry_failed" }` and the schedule will pick them up again.
 - Resend to one person: `{ "mode": "send", "email": "them@email.com" }`.
 - Brevo's free plan stops at about 300 emails a day, so Groq's ~80 letters a day is the tighter limit.
+
+## 7. Daily reminder emails (20 min, do this now)
+
+A short email at **7pm Lagos time**, Dec 1–30, only to people who haven't written yet that day. Each one has a "turn off reminders" link. No reminder goes out on Dec 31, so the email allowance is kept for the letters.
+
+1. **Brevo:** do step 4 above (sign up, add your sender, create an API key).
+2. **Admin password:** make one up, e.g. `GratitudeWall-2026-x7k9q`. Keep it somewhere safe.
+3. **Secrets:** Supabase → **Edge Functions → Secrets**, add:
+   `ADMIN_SECRET`, `BREVO_API_KEY`, `SENDER_EMAIL`, `SENDER_NAME`, `CHALLENGE_NAME`, and `SITE_URL` (your `https://….vercel.app` link, needed for the buttons in the email).
+   (`GW_SECRET_KEY` you already added.)
+4. **Database:** SQL Editor → paste all of `supabase/reminders.sql` → **Run**.
+5. **Website:** upload the new `site/index.html` to GitHub (re-add your URL and publishable key in `CONFIG` first). This adds the "Reminders turned off" page the unsubscribe link opens.
+6. **Function:** Edge Functions → **Deploy a new function → Via Editor** → name it exactly `send-reminders` → paste `supabase/functions/send-reminders/index.ts` → **Deploy**. Turn **off** "Verify JWT", same as the letter function.
+7. **Test** (function → Test, method POST, header `x-admin-secret` = your password):
+   - `{ "mode": "test", "to": "you@email.com" }` sends one sample to you only
+   - `{ "mode": "preview" }` shows who would get one right now, sending nothing
+8. **Schedule:** in your `schedule.local.sql` copy, fill in `YOUR_PROJECT_REF` and `YOUR_ADMIN_SECRET` in the **gw-daily-reminder** part, then run just that part in the SQL Editor.
+
+Check it worked the next morning: `select * from cron.job_run_details order by start_time desc limit 5;`
+To stop reminders any time: `select cron.unschedule('gw-daily-reminder');`
 
 ## Good to know
 

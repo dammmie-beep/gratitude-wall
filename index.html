@@ -176,7 +176,7 @@
 
         <button class="btn" type="submit" id="submit">Add my gratitude</button>
         <p class="err" id="err" role="alert"></p>
-        <p class="fine">Every entry still goes into your Dec 31 letter, whatever you choose above.</p>
+        <p class="fine">Every entry still goes into your Dec 31 letter, whatever you choose above. We'll send a short daily reminder email; you can turn it off anytime.</p>
       </form>
 
       <div class="success" id="success" hidden>
@@ -289,6 +289,11 @@ const liveApi = {
     if (error) throw new Error(error.message);
     return data || [];
   },
+  async unsubscribe(token) {
+    const { data, error } = await sb.rpc("gw_unsubscribe", { p_token: token });
+    if (error) throw new Error(error.message);
+    return data;
+  },
   async stats() {
     const { data, error } = await sb.rpc("gw_stats");
     if (error) throw new Error(error.message);
@@ -321,6 +326,7 @@ const demoApi = {
   async submit(e) { await new Promise(r => setTimeout(r, 500)); return { days: 3 }; },
   async wall(limit, before) { return demoEntries.filter(x => before == null || x.id < before).slice(0, limit); },
   async stats() { return { people: 11, entries: 37 }; },
+  async unsubscribe() { return true; },
 };
 const api = DEMO ? demoApi : liveApi;
 
@@ -513,6 +519,20 @@ window.addEventListener("resize", () => {
   resizeT = setTimeout(() => { if (wallLoaded && !$("viewWall").hidden && colCount() !== renderedCols) renderWall(); }, 150);
 });
 
+/* ---------- unsubscribe from reminders (?unsubscribe=TOKEN) ---------- */
+const UNSUB = new URLSearchParams(location.search).get("unsubscribe");
+async function handleUnsubscribe() {
+  $("form").hidden = true; $("success").hidden = true; $("closed").hidden = false;
+  $("closedTitle").textContent = "One moment…"; $("closedText").textContent = "";
+  let ok = false;
+  try { ok = /^[0-9a-f-]{36}$/i.test(UNSUB) && await api.unsubscribe(UNSUB); } catch (e) { console.error(e); }
+  $("closedTitle").textContent = ok ? "Reminders turned off" : "That link didn't work";
+  $("closedText").textContent = ok
+    ? "You won't get any more daily reminder emails. Your entries are safe, and you'll still get your letter on December 31st. You can keep writing whenever you like."
+    : "We couldn't turn off reminders with this link. Please reply to any reminder email and we'll sort it out.";
+  history.replaceState(null, "", location.pathname + "#write");
+}
+
 /* ---------- routing ---------- */
 function route() {
   const wall = location.hash === "#wall";
@@ -521,7 +541,7 @@ function route() {
   if (wall && !wallLoaded) loadWall();
 }
 window.addEventListener("hashchange", route);
-api.init().then(route).catch(e => {
+api.init().then(() => { route(); if (UNSUB) handleUnsubscribe(); }).catch(e => {
   console.error(e); route();
   $("err").textContent = "Couldn't connect. Check your internet and refresh.";
 });
